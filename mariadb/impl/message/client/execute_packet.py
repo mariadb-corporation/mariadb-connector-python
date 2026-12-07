@@ -102,10 +102,10 @@ class ExecutePacket(ClientMessage):
                     types[i * 2] = _FT_LONG
                     append(_PACK_i(param))
                 else:
-                    field_type, flags, fragment = _encode_int(param)
+                    field_type, flags, int_fragment = _encode_int(param)
                     types[i * 2] = field_type
                     types[i * 2 + 1] = flags
-                    append(fragment)
+                    append(int_fragment)
             elif param is None:
                 null_bitmap[i >> 3] |= 1 << (i & 7)
             else:
