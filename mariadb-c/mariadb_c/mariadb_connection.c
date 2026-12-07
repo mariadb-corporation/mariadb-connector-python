@@ -1183,14 +1183,50 @@ static PyObject *MrdbConnection_warnings(MrdbConnection *self)
 }
 /* }}} */
 
-/* {{{ MrdbConnection_escape_string */
+/* Second character of the escape sequence of a character when the server
+   is not in NO_BACKSLASH_ESCAPES mode, 0 when the character needs no
+   escaping: the characters mysql_real_escape_string() escapes. */
+static char escape_string_char(char c)
+{
+    switch (c) {
+        case '\0':
+            return '0';
+        case '\n':
+            return 'n';
+        case '\r':
+            return 'r';
+        case '\032':
+            return 'Z';
+        case '\\':
+        case '\'':
+        case '"':
+            return c;
+        default:
+            return 0;
+    }
+}
+
+/* {{{ MrdbConnection_escape_string
+   Escapes a string to be placed between single quotes in an SQL statement.
+
+   Equivalent of mysql_real_escape_string(), apart from the quote: it is
+   doubled whatever the session sql_mode, never backslash-escaped. '' is a
+   quote with and without NO_BACKSLASH_ESCAPES, while \' closes the literal
+   when the server is in NO_BACKSLASH_ESCAPES mode, and the mode known from
+   the last server answer might be stale when the string is sent.
+
+   The connection character set always being utf8mb4, a byte of a multi-byte
+   character (>= 0x80) can't be mistaken for a special character: the string
+   is processed byte per byte. */
 static PyObject *MrdbConnection_escape_string(MrdbConnection *self,
         PyObject *str)
 {
     PyObject *new_string= NULL;
     Py_ssize_t from_length= 0;
-    size_t to_length;
-    char *from, *to;
+    const char *from, *end, *p;
+    char *to, *t;
+    unsigned int server_status= 0;
+    int backslash_escapes;
 
     /* escaping depends on the server status, so we need a valid
        connection */
@@ -1201,16 +1237,76 @@ static PyObject *MrdbConnection_escape_string(MrdbConnection *self,
         return NULL;
     }
 
-    from= (char *)PyUnicode_AsUTF8AndSize(str, &from_length);
+    from= PyUnicode_AsUTF8AndSize(str, &from_length);
     if (!from)
         return NULL;
+    end= from + from_length;
 
-    if (!(to= (char *)PyMem_Calloc(1, (size_t)from_length * 2 + 1)))
+    mariadb_get_infov(self->mysql, MARIADB_CONNECTION_SERVER_STATUS,
+                      &server_status);
+    backslash_escapes= !(server_status & SERVER_STATUS_NO_BACKSLASH_ESCAPES);
+
+    /* first character to escape */
+    if (backslash_escapes)
     {
-        return NULL;
+        for (p= from; p < end && !escape_string_char(*p); p++);
     }
-    to_length= mysql_real_escape_string(self->mysql, to, from, (unsigned long)from_length);
-    new_string= PyUnicode_FromStringAndSize(to, to_length);
+    else
+    {
+        p= (const char *)memchr(from, '\'', (size_t)from_length);
+        if (!p)
+            p= end;
+    }
+
+    /* nothing to escape, the usual case: no copy */
+    if (p == end)
+    {
+        if (PyUnicode_CheckExact(str))
+        {
+            Py_INCREF(str);
+            return str;
+        }
+        return PyUnicode_FromStringAndSize(from, from_length);
+    }
+
+    /* each character is at most replaced by 2 */
+    if (from_length > PY_SSIZE_T_MAX / 2 ||
+        !(to= (char *)PyMem_Malloc((size_t)from_length * 2)))
+    {
+        return PyErr_NoMemory();
+    }
+    memcpy(to, from, (size_t)(p - from));
+    t= to + (p - from);
+
+    if (backslash_escapes)
+    {
+        for (; p < end; p++)
+        {
+            char esc= escape_string_char(*p);
+            if (esc)
+            {
+                /* the quote is doubled, other characters backslash-escaped */
+                *t++= (*p == '\'') ? '\'' : '\\';
+                *t++= esc;
+            }
+            else
+            {
+                *t++= *p;
+            }
+        }
+    }
+    else
+    {
+        /* the quote is the only character escaped */
+        for (; p < end; p++)
+        {
+            if (*p == '\'')
+                *t++= '\'';
+            *t++= *p;
+        }
+    }
+
+    new_string= PyUnicode_FromStringAndSize(to, (Py_ssize_t)(t - to));
     PyMem_Free(to);
     return new_string;
 }

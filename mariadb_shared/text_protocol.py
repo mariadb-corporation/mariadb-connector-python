@@ -59,15 +59,20 @@ def decimal2bytes(value: decimal.Decimal, no_backslash_escapes: bool = False) ->
         raise NotSupportedError(f"Decimal value '{value.__str__()}' is not supported.")
     return str(value).encode('ascii')
 
+# The quote is always doubled, never backslash-escaped: '' is a quote whatever the
+# session sql_mode, while \' closes the literal when the server is in
+# NO_BACKSLASH_ESCAPES mode. The mode known by the connector is the one of the last
+# server answer, and might be stale (multi-statements, for instance). Only
+# backslash, double quote and NUL escaping depend on the mode.
 _ESCAPE_REGEX = re.compile(r'[\\\'"\0]')
-_ESCAPE_MAP = {'\\': '\\\\', "'": "\\'", '"': '\\"', '\0': '\\0'}
+_ESCAPE_MAP = {'\\': '\\\\', "'": "''", '"': '\\"', '\0': '\\0'}
 
 def escape_str(string: str, no_backslash_escapes: bool = False) -> bytearray:
     """
     Escape a string for SQL statements
     """
     if no_backslash_escapes:
-        # When NO_BACKSLASH_ESCAPES is set, single quotes are escaped by doubling them
+        # When NO_BACKSLASH_ESCAPES is set, the quote is the only character escaped
         if "'" in string:
             escaped = string.replace("'", "''")
         else:
@@ -78,7 +83,7 @@ def escape_str(string: str, no_backslash_escapes: bool = False) -> bytearray:
             # No special characters, skip regex
             escaped = string
         else:
-            # Standard escaping: backslash, quote, double quote, zero byte
+            # quote doubled; backslash, double quote and zero byte backslash-escaped
             escaped = _ESCAPE_REGEX.sub(lambda m: _ESCAPE_MAP[m.group(0)], string)
 
     # Avoid multiple allocations with concatenation
@@ -88,6 +93,35 @@ def escape_str(string: str, no_backslash_escapes: bool = False) -> bytearray:
     result[1:-1] = encoded
     result[-1] = 39  # Single quote '
     return result
+
+def escape_string(string: str, no_backslash_escapes: bool = False) -> str:
+    """
+    Escape a string to be placed between single quotes in an SQL statement.
+
+    Equivalent of libmariadb mysql_real_escape_string(), apart from the quote: it
+    is doubled whatever the mode, and never backslash-escaped. The connection
+    character set always being utf8mb4, no part of a multi-byte character can be
+    mistaken for a special character.
+
+    Without NO_BACKSLASH_ESCAPES, backslash, double quote, NUL, newline,
+    carriage return and Ctrl-Z are backslash-escaped.
+
+    The C extension has the same escaping implemented in C
+    (MrdbConnection_escape_string).
+    """
+    if not isinstance(string, str):
+        raise TypeError("Parameter must be a string")
+    if no_backslash_escapes:
+        return string.replace("'", "''")
+    # chained str.replace: faster than a regex substitution or str.translate,
+    # and returns the string itself when there is nothing to escape
+    return (string.replace('\\', '\\\\')  # backslash first
+            .replace("'", "''")
+            .replace('"', '\\"')
+            .replace('\0', '\\0')
+            .replace('\n', '\\n')
+            .replace('\r', '\\r')
+            .replace('\x1a', '\\Z'))
 
 def split_timedelta(val: datetime.timedelta) -> Tuple[bool, int, int, int, int, int]:
     """Break a timedelta into (negative, days, hours, minutes, seconds, microseconds)
@@ -124,14 +158,14 @@ def timedelta_to_bytes(val: datetime.timedelta, no_backslash_escapes: bool = Fal
             .encode('ascii'))
 
 _ESCAPE_BYTES_REGEX = re.compile(rb'[\\\'"\0]')
-_ESCAPE_BYTES_MAP = {b'\\': b'\\\\', b"'": b"\\'", b'"': b'\\"', b'\0': b'\\0'}
+_ESCAPE_BYTES_MAP = {b'\\': b'\\\\', b"'": b"''", b'"': b'\\"', b'\0': b'\\0'}
 
 def escape_bytes(b: bytes, no_backslash_escapes: bool = False) -> bytearray:
     """
     Escape bytes for SQL statements
     """
     if no_backslash_escapes:
-        # When NO_BACKSLASH_ESCAPES is set, single quotes are escaped by doubling them
+        # When NO_BACKSLASH_ESCAPES is set, the quote is the only character escaped
         if b"'" in b:
             escaped = b.replace(b"'", b"''")
         else:
@@ -141,7 +175,7 @@ def escape_bytes(b: bytes, no_backslash_escapes: bool = False) -> bytearray:
         if not any(c in b for c in b'\\\'"\0'):
             escaped = b
         else:
-            # Standard escaping: backslash, quote, double quote, zero byte
+            # quote doubled; backslash, double quote and zero byte backslash-escaped
             escaped = _ESCAPE_BYTES_REGEX.sub(lambda m: _ESCAPE_BYTES_MAP[m.group(0)], b)
 
     # Avoid multiple allocations with concatenation

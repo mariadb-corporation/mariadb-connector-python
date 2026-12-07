@@ -37,8 +37,9 @@ def _subst(sql: str, params: Mapping[str, Any] | Sequence[Any], no_backslash_esc
 
 class UnknownParamEscapingTest(unittest.TestCase):
 
-    # The payload, once escaped with backslashes and wrapped in single quotes.
-    ESCAPED = "'x\\' OR \\'1\\'=\\'1'"
+    # The payload, once escaped and wrapped in single quotes. The quote is doubled
+    # whatever the mode: '' is a quote with and without NO_BACKSLASH_ESCAPES.
+    ESCAPED = "'x'' OR ''1''=''1'"
 
     # --- the injection payload is neutralised in every placeholder style -------
 
@@ -73,11 +74,9 @@ class UnknownParamEscapingTest(unittest.TestCase):
         # strip the outer quotes; the inner text must not contain a bare quote
         self.assertTrue(out.startswith("SELECT '") and out.endswith("'"))
         inner = out[len("SELECT '"):-1]
-        # a bare (unescaped) single quote would be one not preceded by a backslash
-        for idx, ch in enumerate(inner):
-            if ch == "'":
-                self.assertEqual(inner[idx - 1], "\\",
-                                 "unescaped quote at %d in %r" % (idx, out))
+        # quotes are doubled: once the pairs are removed, no bare quote remains
+        self.assertNotIn("'", inner.replace("''", ""), out)
+        self.assertNotIn("\\", inner, out)
 
     # --- benign unknown type still renders a usable value ----------------------
 
@@ -89,7 +88,34 @@ class UnknownParamEscapingTest(unittest.TestCase):
 
     def test_known_types_unaffected(self):
         # int stays a bare numeric literal; str is escaped as before
-        self.assertEqual(_subst("SELECT ?, ?", [5, "a'b"]), "SELECT 5, 'a\\'b'")
+        self.assertEqual(_subst("SELECT ?, ?", [5, "a'b"]), "SELECT 5, 'a''b'")
+
+    # --- the quote is doubled whatever the mode --------------------------------
+
+    def test_quote_is_doubled_whatever_the_mode(self):
+        # a backslash-escaped quote closes the literal when the server is in
+        # NO_BACKSLASH_ESCAPES mode, and the mode known by the connector might be
+        # stale: the quote never depends on it
+        for nbe in (False, True):
+            self.assertEqual(_subst("SELECT ?", ["it's"], nbe), "SELECT 'it''s'")
+            self.assertEqual(_subst("SELECT ?", ["x' OR 1=1 -- "], nbe),
+                             "SELECT 'x'' OR 1=1 -- '")
+            self.assertEqual(_subst("SELECT ?", [b"it's"], nbe), "SELECT _binary'it''s'")
+            self.assertEqual(_subst("SELECT ?", [bytearray(b"it's")], nbe),
+                             "SELECT _binary'it''s'")
+
+    def test_backslash_escaping_depends_on_the_mode(self):
+        value = "\\' \" \0 ''"
+        # backslash escapes mode: backslash, double quote and NUL are backslash-escaped
+        self.assertEqual(_subst("SELECT ?", [value]),
+                         "SELECT '\\\\'' \\\" \\0 '''''")
+        self.assertEqual(_subst("SELECT ?", [value.encode()]),
+                         "SELECT _binary'\\\\'' \\\" \\0 '''''")
+        # NO_BACKSLASH_ESCAPES mode: the quote is the only character escaped
+        self.assertEqual(_subst("SELECT ?", [value], True),
+                         "SELECT '\\'' \" \0 '''''")
+        self.assertEqual(_subst("SELECT ?", [value.encode()], True),
+                         "SELECT _binary'\\'' \" \0 '''''")
 
 
 if __name__ == "__main__":

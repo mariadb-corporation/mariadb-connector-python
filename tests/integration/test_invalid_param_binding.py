@@ -136,7 +136,7 @@ class InvalidParamBindingTest(unittest.TestCase):
     def test_escape_string_still_escapes_valid_input(self):
         if not hasattr(self.connection, 'escape_string'):
             self.skipTest("escape_string not available in this implementation")
-        self.assertEqual("it\\'s", self.connection.escape_string("it's"))
+        self.assertEqual("it''s", self.connection.escape_string("it's"))
 
     # --- regression guard: encodable strings must be unaffected --------------
 

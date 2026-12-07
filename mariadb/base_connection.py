@@ -123,13 +123,17 @@ class BaseConnection(ABC, Generic[TClient]):
 
     def escape_string(self, string: str) -> str:
         """
-        Escape a string for use in SQL statements
+        Escape a string to be placed between single quotes in an SQL statement.
+
+        A quote is doubled, whatever the session sql_mode. Without
+        NO_BACKSLASH_ESCAPES, backslash, double quote, NUL, newline, carriage
+        return and Ctrl-Z are backslash-escaped.
 
         Args:
             string: String to escape
 
         Returns:
-            Escaped string safe for SQL queries
+            Escaped string, without the surrounding quotes
         """
         self._check_closed()
         no_backslash_escapes = (self._client.context.server_status & STATUS.NO_BACKSLASH_ESCAPES) > 0
