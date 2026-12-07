@@ -111,17 +111,28 @@ def escape_string(string: str, no_backslash_escapes: bool = False) -> str:
     """
     if not isinstance(string, str):
         raise TypeError("Parameter must be a string")
+    # str.replace is faster than a regex substitution or str.translate, but
+    # replacing one character by two scans a string that does not contain the
+    # character several times slower than `in` does: each replace is only
+    # done when needed. A string with nothing to escape is returned as is.
+    if "'" in string:
+        string = string.replace("'", "''")
     if no_backslash_escapes:
-        return string.replace("'", "''")
-    # chained str.replace: faster than a regex substitution or str.translate,
-    # and returns the string itself when there is nothing to escape
-    return (string.replace('\\', '\\\\')  # backslash first
-            .replace("'", "''")
-            .replace('"', '\\"')
-            .replace('\0', '\\0')
-            .replace('\n', '\\n')
-            .replace('\r', '\\r')
-            .replace('\x1a', '\\Z'))
+        return string
+    if '\\' in string:
+        # before the replacements below, which add backslashes
+        string = string.replace('\\', '\\\\')
+    if '"' in string:
+        string = string.replace('"', '\\"')
+    if '\0' in string:
+        string = string.replace('\0', '\\0')
+    if '\n' in string:
+        string = string.replace('\n', '\\n')
+    if '\r' in string:
+        string = string.replace('\r', '\\r')
+    if '\x1a' in string:
+        string = string.replace('\x1a', '\\Z')
+    return string
 
 def split_timedelta(val: datetime.timedelta) -> Tuple[bool, int, int, int, int, int]:
     """Break a timedelta into (negative, days, hours, minutes, seconds, microseconds)
