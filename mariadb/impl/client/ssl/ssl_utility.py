@@ -186,7 +186,6 @@ class SSLUtility:
 
         cert_fingerprint_validator = None
         if use_fingerprint_validation:
-            configuration.ssl_verify_cert = False
             # Create fingerprint validator
             cert_fingerprint_validator = SSLFingerprintValidator()
             # Create unverified context to capture fingerprint
