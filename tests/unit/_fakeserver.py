@@ -22,8 +22,10 @@ import time
 CLIENT_PROTOCOL_41 = 0x00000200
 CLIENT_SECURE_CONNECTION = 0x00008000
 CLIENT_PLUGIN_AUTH = 0x00080000
-# CLIENT_SSL (0x800), CLIENT_DEPRECATE_EOF (1<<24), and the MariaDB extended
-# CACHE_METADATA/EXTENDED_METADATA bits are deliberately NOT advertised.
+CLIENT_SSL = 0x00000800
+# CLIENT_SSL, CLIENT_DEPRECATE_EOF (1<<24), and the MariaDB extended
+# CACHE_METADATA/EXTENDED_METADATA bits are deliberately NOT advertised by
+# default (handshake_greeting(extra_caps=...) adds standard bits on demand).
 
 # MariaDB extended capabilities (bits 32..63), sent as a separate 4-byte field
 # in the handshake. BULK_UNIT_RESULTS = 1<<37 -> bit 5 of the extended dword.
@@ -245,14 +247,17 @@ def prepare_ok(stmt_id: int = 1, columns: Sequence[ColumnSpec] | None = None, nu
 # ---------------------------------------------------------------------------
 # Handshake
 # ---------------------------------------------------------------------------
-def handshake_greeting(extended_caps: int = 0) -> bytes:
+def handshake_greeting(extended_caps: int = 0, extra_caps: int = 0) -> bytes:
     """Protocol-10 HandshakeV10 the fake server sends (seq 0).
 
     extended_caps: MariaDB extended capability bits (32..63), shifted down to a
     32-bit value (i.e. pass MARIADB_CLIENT_BULK_UNIT_RESULTS to enable bulk).
     Advertised only when non-zero; otherwise the MariaDB extended field is the
-    standard reserved zeros (which is also a valid MariaDB handshake)."""
-    caps = CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_PLUGIN_AUTH
+    standard reserved zeros (which is also a valid MariaDB handshake).
+
+    extra_caps: standard capability bits (0..31) advertised on top of the
+    default ones, e.g. CLIENT_SSL."""
+    caps = CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_PLUGIN_AUTH | extra_caps
     body = b"\x0a"                                  # protocol version 10
     body += b"11.4.0-MariaDB-fake\x00"              # server version (MUST contain
     #   "MariaDB"/"-maria-" so libmariadb's mariadb_connection() is true and it
