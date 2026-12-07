@@ -25,6 +25,7 @@ import unittest
 from typing import TYPE_CHECKING, Any
 
 import mariadb
+from mariadb.constants import CAPABILITY
 from tests.base_test import is_native
 
 from ..conftest import get_test_config as conf
@@ -40,6 +41,16 @@ class _SharedConnectorCodecs(_MixinBase):
     """Mixin of behaviors that must be identical on both implementations.
     Concrete TestCases provide ``self.conn`` via setUp."""
     conn: Any
+
+    def _executemany_sends_all_rows_at_once(self) -> bool:
+        """executemany() sends its rows in one COM_STMT_BULK_EXECUTE when the
+        server supports it: a refused value is then detected before any row is
+        sent. Otherwise rows are executed one by one, and those before the
+        refused value are already executed when the error is raised."""
+        if is_native():
+            # pure Python: bulk requires BULK_UNIT_RESULTS (MariaDB 11.5+)
+            return bool(self.conn._client.context.has_capability(CAPABILITY.BULK_UNIT_RESULTS))
+        return bool(self.conn.extended_server_capabilities & (CAPABILITY.BULK_OPERATIONS >> 32))
 
     def test_connection_repr(self):
         self.assertIsInstance(repr(self.conn), str)
@@ -169,7 +180,9 @@ class _SharedConnectorCodecs(_MixinBase):
         cur.executemany(insert, [(1.5, decimal.Decimal("1.5")), (2.5, decimal.Decimal("2.5"))])
         cur.execute(insert, (3.5, decimal.Decimal("3.5")))
         cur.execute("SELECT COUNT(*) FROM test_c_nonfinite")
-        self.assertEqual(cur.fetchone()[0], 3)
+        # rows executed one by one: the first row of each refused executemany() is in
+        expected = 3 if self._executemany_sends_all_rows_at_once() else 5
+        self.assertEqual(cur.fetchone()[0], expected)
         cur.execute("DROP TEMPORARY TABLE test_c_nonfinite")
         cur.close()
 
@@ -186,7 +199,7 @@ class _SharedConnectorCodecs(_MixinBase):
     def test_binary_param_int_out_of_range(self):
         # Same rule in both implementations: below -2**63 no integer type
         # holds the value, it is sent as a decimal string; from 2**64 on
-        # OverflowError is raised before anything is sent.
+        # OverflowError is raised before the value is sent.
         cur = self.conn.cursor(binary=True)
         cur.execute("SELECT ?", (-2 ** 63 - 1,))
         self.assertEqual(cur.fetchone()[0], -2 ** 63 - 1)
@@ -197,8 +210,12 @@ class _SharedConnectorCodecs(_MixinBase):
         cur.executemany(insert, [(5,), (-2 ** 63 - 1,), (2 ** 64 - 1,)])
         with self.assertRaises(OverflowError):
             cur.executemany(insert, [(5,), (2 ** 64,)])
+        expected = [-2 ** 63 - 1, 5, 2 ** 64 - 1]
+        if not self._executemany_sends_all_rows_at_once():
+            # rows executed one by one: (5,) of the refused executemany() is in
+            expected.insert(1, 5)
         cur.execute("SELECT v FROM test_c_bigint ORDER BY v")
-        self.assertEqual([int(r[0]) for r in cur.fetchall()], [-2 ** 63 - 1, 5, 2 ** 64 - 1])
+        self.assertEqual([int(r[0]) for r in cur.fetchall()], expected)
         cur.execute("DROP TEMPORARY TABLE test_c_bigint")
         cur.close()
 

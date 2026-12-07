@@ -329,7 +329,7 @@ class TestConnection(unittest.TestCase):
         self.assertEqual(newstr, "Bob''s")
         cursor.execute("SET session sql_mode=''")
         newstr = conn.escape_string(str)
-        self.assertEqual(newstr, "Bob\\'s")
+        self.assertEqual(newstr, "Bob''s")
         conn.close()
 
     def test_closed(self):

@@ -370,7 +370,7 @@ class AsyncTestConnection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(newstr, "Bob''s")
         await cursor.execute("SET session sql_mode=''")
         newstr = conn.escape_string(str)
-        self.assertEqual(newstr, "Bob\\'s")
+        self.assertEqual(newstr, "Bob''s")
         await cursor.close()
         await conn.close()
 

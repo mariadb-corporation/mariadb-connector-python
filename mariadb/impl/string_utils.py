@@ -5,6 +5,8 @@
 String utility functions for MariaDB Connector/Python
 """
 
+from mariadb_shared.text_protocol import escape_string
+
 
 class StringEscaper:
     """
@@ -14,7 +16,8 @@ class StringEscaper:
     @staticmethod
     def escape_string(string: str, no_backslash_escapes: bool = False) -> str:
         """
-        Escape a string for use in SQL statements
+        Escape a string to be placed between single quotes in an SQL statement.
+        The quote is doubled whatever the mode.
         
         Args:
             string: String to escape
@@ -23,17 +26,7 @@ class StringEscaper:
         Returns:
             str: Escaped string (without surrounding quotes)
         """
-        if no_backslash_escapes:
-            # When NO_BACKSLASH_ESCAPES is set, single quotes are escaped by doubling them
-            escaped = string.replace("'", "''")
-        else:
-            # Standard escaping: backslash, quote, double quote, zero byte
-            escaped = string.replace('\\', '\\\\')  # Backslash first
-            escaped = escaped.replace("'", "\\'")   # Single quote
-            escaped = escaped.replace('"', '\\"')   # Double quote  
-            escaped = escaped.replace('\0', '\\0')  # Zero byte
-        
-        return escaped
+        return escape_string(string, no_backslash_escapes)
     
     @staticmethod
     def escape_string_with_quotes(string: str, no_backslash_escapes: bool = False) -> str:

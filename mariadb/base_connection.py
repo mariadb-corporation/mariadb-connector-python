@@ -14,6 +14,7 @@ from abc import ABC
 from typing import Any, TypeVar, Generic, TYPE_CHECKING
 
 from mariadb_shared.constants import STATUS, TPC_STATE
+from mariadb_shared.text_protocol import escape_string
 
 from .exceptions import (
     ProgrammingError, NotSupportedError, OperationalError,
@@ -21,7 +22,6 @@ from .exceptions import (
     InternalError, IntegrityError, DataError
 )
 from .impl.configuration import Configuration
-from .impl.string_utils import StringEscaper
 from .impl.client.exception_factory import ExceptionFactory
 
 _DEFAULT_CHARSET = "utf8mb4"
@@ -123,17 +123,21 @@ class BaseConnection(ABC, Generic[TClient]):
 
     def escape_string(self, string: str) -> str:
         """
-        Escape a string for use in SQL statements
+        Escape a string to be placed between single quotes in an SQL statement.
+
+        A quote is doubled, whatever the session sql_mode. Without
+        NO_BACKSLASH_ESCAPES, backslash, double quote, NUL, newline, carriage
+        return and Ctrl-Z are backslash-escaped.
 
         Args:
             string: String to escape
 
         Returns:
-            Escaped string safe for SQL queries
+            Escaped string, without the surrounding quotes
         """
         self._check_closed()
         no_backslash_escapes = (self._client.context.server_status & STATUS.NO_BACKSLASH_ESCAPES) > 0
-        return StringEscaper.escape_string(string, no_backslash_escapes)
+        return escape_string(string, no_backslash_escapes)
 
     def get_server_version(self) -> tuple[int, int, int]:
         """

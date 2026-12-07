@@ -302,7 +302,8 @@ class AsyncConnectionOptionsTest(unittest.IsolatedAsyncioTestCase):
         
         # Test escaping single quote
         escaped = conn.escape_string("test'quote")
-        self.assertIn("\\'", escaped)
+        self.assertIn("''", escaped)
+        self.assertNotIn("\\", escaped)
         
         # Test escaping backslash
         escaped = conn.escape_string("test\\slash")

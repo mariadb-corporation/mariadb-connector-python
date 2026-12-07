@@ -94,8 +94,10 @@ PyDoc_STRVAR(
   "\n"
   "Parameters:\n"
   "statement: string\n\n"
-  "This function is used to create a legal SQL string that you can use in\n"
-  "an SQL statement. The given string is encoded to an escaped SQL string."
+  "Escapes a string to be placed between single quotes in an SQL statement.\n"
+  "A quote is doubled, whatever the session sql_mode. Without\n"
+  "NO_BACKSLASH_ESCAPES, backslash, double quote, NUL, newline, carriage\n"
+  "return and Ctrl-Z are backslash-escaped."
 );
 
 /* ok */

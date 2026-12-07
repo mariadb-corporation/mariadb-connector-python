@@ -70,7 +70,10 @@ class PayloadWriter:
         self._buffer.extend(data.to_bytes(8, 'little'))
     
     def write_escaped_bytes(self, data: bytes, no_backslash_escapes: bool) -> None:
-        """Write escaped bytes for SQL string literals"""
+        """Write escaped bytes for SQL string literals.
+
+        The quote is doubled whatever the mode: '' is a quote with and without
+        NO_BACKSLASH_ESCAPES."""
         if not data:
             return
         
@@ -79,7 +82,7 @@ class PayloadWriter:
         else:
             escaped = data.replace(b"\\", b"\\\\") \
                           .replace(b"\0", b"\\\0") \
-                          .replace(b"'", b"\\'") \
+                          .replace(b"'", b"''") \
                           .replace(b'"', b'\\"')
         
         self._buffer.extend(escaped)
