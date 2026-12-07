@@ -471,6 +471,10 @@ class AsyncClient(BaseClient):
         if not self.context.has_capability(constants.CAPABILITY.SSL):
             raise OperationalError("Trying to connect with SSL, but SSL not enabled in the server")
 
+        if self._recv_pos < self._recv_len or self._recv_len == self._recv_buf_capacity:
+            raise OperationalError("Unexpected data received from the server before the TLS handshake")
+        cast(asyncio.Transport, self.writer.transport).pause_reading()
+
         # Import SSL request packet
         from ..message.client.ssl_request_packet import SslRequestPacket
 
