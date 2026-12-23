@@ -14,6 +14,8 @@ import ssl
 import hashlib
 import hmac
 
+_SCRAMBLE_LENGTH = 20
+
 
 class SSLFingerprintValidator:
     """
@@ -133,11 +135,11 @@ class SSLFingerprintValidator:
         Validate the certificate fingerprint against server-provided hash
         
         This implements the validation formula:
-        SHA256(hash(password) + seed + fingerprint) == server_validation_hash
+        SHA256(hash(password) + seed[:20] + fingerprint) == server_validation_hash
         
         Args:
             auth_plugin_hash: Hash from authentication plugin's hash() method
-            seed: Server seed/scramble from handshake
+            seed: Server seed/scramble from handshake (only its first 20 bytes are hashed)
             server_validation_hash: Validation hash from server's OK packet info field
             
         Returns:
@@ -154,9 +156,10 @@ class SSLFingerprintValidator:
         server_hash_hex = server_validation_hash[1:].decode('ascii')
         
         # Calculate our hash: SHA256(auth_hash + seed + fingerprint)
+        # The server hashes a 20 bytes scramble, even when the handshake seed is longer
         hasher = hashlib.sha256()
         hasher.update(auth_plugin_hash)
-        hasher.update(seed)
+        hasher.update(seed[:_SCRAMBLE_LENGTH])
         hasher.update(self.fingerprint)
         calculated_hash = hasher.digest()
         
