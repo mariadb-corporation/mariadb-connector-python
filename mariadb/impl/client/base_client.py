@@ -570,10 +570,16 @@ class BaseClient(ABC):
 
         server_capabilities_4_first_bytes = server_capabilities_2_first_bytes | (server_capabilities_upper << 16)
 
-        # Salt length calculation
-        salt_length = 0
+        seed2_length = 0
+        seed_terminated = True
         if (server_capabilities_4_first_bytes & constants.CAPABILITY.PLUGIN_AUTH) != 0:
-            salt_length = max(12, parser.read_byte() - 9)
+            plugin_data_length = parser.read_byte()
+            if plugin_data_length > 21:
+                # not a 20 bytes scramble: e.g. the 32 bytes nonce of parsec (MDEV-12320)
+                seed2_length = plugin_data_length - 8
+                seed_terminated = False
+            else:
+                seed2_length = 12
         else:
             # Skip 1 byte
             parser.read_byte()
@@ -594,9 +600,9 @@ class BaseClient(ABC):
         # Handle seed2 and combine with seed1 (parser may return memoryview)
         seed2: bytes | memoryview = b''
         if (server_capabilities_4_first_bytes & constants.CAPABILITY.SECURE_CONNECTION) != 0:
-            if salt_length > 0:
-                # Read salt_length bytes for seed2
-                available = min(salt_length, parser.remaining_bytes())
+            if seed2_length > 0:
+                # Read seed2_length bytes for seed2
+                available = min(seed2_length, parser.remaining_bytes())
                 seed2 = parser.read_bytes(available)
             else:
                 # Read null-terminated seed2
@@ -607,8 +613,8 @@ class BaseClient(ABC):
         else:
             seed = bytes(seed1)
 
-        # Skip null terminator if present
-        if parser.has_remaining() and parser.get_byte() == 0x00:
+        # Skip the scramble terminator if present (a longer nonce has none)
+        if seed_terminated and parser.has_remaining() and parser.get_byte() == 0x00:
             parser.read_byte()
 
         # Check for MariaDB 10.x replication hack, remove fake prefix if needed
