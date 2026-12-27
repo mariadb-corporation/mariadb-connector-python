@@ -1914,6 +1914,20 @@ class TestCursor(unittest.TestCase):
             self.assertEqual(row[0], 123)
             cursor.close()
 
+    def test_conpy405(self):
+        with create_connection() as connection:
+            cursor = connection.cursor()
+            cursor.execute("CREATE TEMPORARY TABLE t1 (a YEAR, "
+                           "b INT ZEROFILL, c TINYINT ZEROFILL, "
+                           "d BIGINT ZEROFILL, e INT)")
+            cursor.execute("INSERT INTO t1 VALUES (0, 0, 0, 8, -10)")
+            cursor.close()
+            for binary in (False, True):
+                cursor = connection.cursor(binary=binary)
+                cursor.execute("SELECT a, b, c, d, e FROM t1")
+                self.assertEqual(cursor.fetchone(), (0, 0, 0, 8, -10))
+                cursor.close()
+
     def test_conpy334(self):
         with create_connection() as connection:
             cursor = connection.cursor()
