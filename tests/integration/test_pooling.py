@@ -491,6 +491,31 @@ class TestPooling(unittest.TestCase):
         # Clean up
         pool.close()
 
+    def test_conpy388(self):
+        # release() takes the connection that acquire() returns
+        pool = mariadb.create_pool(**conf(), min_size=1, max_size=1,
+                                   acquire_timeout=2)
+        try:
+            conn = pool.acquire()
+            cursor = conn.cursor()
+            cursor.execute("SELECT 1")
+            cursor.close()
+            pool.release(conn)
+
+            # the single connection is free again
+            conn2 = pool.acquire()
+            self.assertIs(conn2, conn)
+            pool.release(conn2)
+
+            other = create_connection()
+            try:
+                with self.assertRaises(mariadb.PoolError):
+                    pool.release(other)
+            finally:
+                other.close()
+        finally:
+            pool.close()
+
     def test_connection_args(self):
         from mariadb_pool.connection_pool_wrapper import connection_args
 
