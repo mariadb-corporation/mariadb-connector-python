@@ -76,6 +76,30 @@ class AsyncTestPooling(unittest.IsolatedAsyncioTestCase):
         finally:
             await pool.close()
 
+    async def test_conpy388(self):
+        # release() takes the connection that acquire() returns
+        pool = await self.create_pool(pool_size=1, acquire_timeout=2)
+        try:
+            conn = await pool.acquire()
+            cursor = conn.cursor()
+            await cursor.execute("SELECT 1")
+            await cursor.close()
+            await pool.release(conn)
+
+            # the single connection is free again
+            conn2 = await pool.acquire()
+            self.assertIs(conn2, conn)
+            await pool.release(conn2)
+
+            other = await create_async_connection()
+            try:
+                with self.assertRaises(mariadb.PoolError):
+                    await pool.release(other)
+            finally:
+                await other.close()
+        finally:
+            await pool.close()
+
     async def test_conpy246(self):
         # test if a pooled connection will be roll backed
         pool = await self.create_pool(pool_size=1,

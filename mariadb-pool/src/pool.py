@@ -13,7 +13,7 @@ import contextlib
 from dataclasses import dataclass
 from types import TracebackType
 from typing import (Any, AsyncGenerator, Callable, Dict, Generator, Optional,
-                    Literal, Tuple, TYPE_CHECKING)
+                    Literal, Tuple, Union, TYPE_CHECKING)
 from contextlib import contextmanager, asynccontextmanager
 
 # mariadb_shared ships with this package (see pyproject.toml), so these are
@@ -541,15 +541,25 @@ class ConnectionPool:
                 else:
                     self._cond.wait()
 
-    def release(self, pool_conn: PooledConnection) -> None:
+    def _as_pooled(self, conn: Union[PooledConnection, 'SyncConnectionCommon[Any]']) -> PooledConnection:
+        """Return the pool's wrapper for a connection handed out by acquire()"""
+        if isinstance(conn, PooledConnection):
+            return conn
+        pooled = getattr(conn, '_pooled_connection', None)
+        if not isinstance(pooled, PooledConnection) or pooled.pool is not self:
+            raise PoolError("Connection does not belong to this pool")
+        return pooled
+
+    def release(self, pool_conn: Union[PooledConnection, 'SyncConnectionCommon[Any]']) -> None:
         """
         Release a connection back to the pool (optimized with threading.Condition)
 
         Args:
-            connection: Connection to release
+            pool_conn: Connection to release, as returned by acquire()
         """
         if self._closed:
             return
+        pool_conn = self._as_pooled(pool_conn)
 
         # Mark idle and remove from used set under lock to ensure atomicity
         with self._cond:
@@ -948,15 +958,25 @@ class AsyncConnectionPool:
             # the connections, so a hand-off never delivers a closed connection)
             return self._checkout(handed)
 
-    async def release(self, pool_conn: AsyncPooledConnection) -> None:
+    def _as_pooled(self, conn: Union[AsyncPooledConnection, 'AsyncConnectionCommon[Any]']) -> AsyncPooledConnection:
+        """Return the pool's wrapper for a connection handed out by acquire()"""
+        if isinstance(conn, AsyncPooledConnection):
+            return conn
+        pooled = getattr(conn, '_pooled_connection', None)
+        if not isinstance(pooled, AsyncPooledConnection) or pooled.pool is not self:
+            raise PoolError("Connection does not belong to this pool")
+        return pooled
+
+    async def release(self, pool_conn: Union[AsyncPooledConnection, 'AsyncConnectionCommon[Any]']) -> None:
         """
         Release a connection back to the pool.
 
         Args:
-            pool_conn: Connection to release
+            pool_conn: Connection to release, as returned by acquire()
         """
         if self._closed:
             return
+        pool_conn = self._as_pooled(pool_conn)
 
         self._used.discard(pool_conn)
         pool_conn.mark_idle()
